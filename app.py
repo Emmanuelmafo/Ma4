@@ -1,14 +1,16 @@
 import os
-import base64
-import json
-import urllib.error
-import urllib.request
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from uuid import uuid4
+from werkzeug.utils import secure_filename
 from flask import Flask, flash, jsonify, redirect, render_template, request, url_for
 from database import fetch_all, fetch_one, init_db, insert, run
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "development-key-change-before-deploy")
+app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024
+PRODUCT_UPLOAD_DIR = Path(app.root_path) / "static" / "uploads" / "products"
+ALLOWED_PRODUCT_IMAGE_EXTENSIONS = {"jpg", "jpeg", "png", "webp"}
 
 @app.before_request
 def ensure_schema():
@@ -39,6 +41,18 @@ def receive_stock():
     if request.method == "POST":
         name = request.form.get("name", "").strip()
         box_barcode = request.form.get("box_barcode", "").strip() or None
+        image = request.files.get("product_image")
+        image_path = None
+        if image and image.filename:
+            safe_name = secure_filename(image.filename)
+            extension = safe_name.rsplit(".", 1)[-1].lower() if "." in safe_name else ""
+            if extension not in ALLOWED_PRODUCT_IMAGE_EXTENSIONS or not (image.mimetype or "").startswith("image/"):
+                flash("Use a JPG, PNG or WEBP product photo.", "error")
+                return redirect(url_for("receive_stock"))
+            PRODUCT_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+            filename = f"{uuid4().hex}.{extension}"
+            image.save(PRODUCT_UPLOAD_DIR / filename)
+            image_path = f"uploads/products/{filename}"
         try:
             boxes = int(request.form.get("boxes", "0"))
             units_per_box = int(request.form.get("units_per_box", "0"))
@@ -57,15 +71,16 @@ def receive_stock():
             product_id = existing["id"]
             run("""UPDATE smartshop_products SET storage_quantity = storage_quantity + :quantity,
                 buying_price = :buying_price, selling_price = :selling_price,
-                box_barcode = COALESCE(:box_barcode, box_barcode) WHERE id = :product_id""",
+                box_barcode = COALESCE(:box_barcode, box_barcode),
+                image_path = COALESCE(:image_path, image_path) WHERE id = :product_id""",
                 {"quantity": quantity, "buying_price": str(buying_price), "selling_price": str(selling_price),
-                 "box_barcode": box_barcode, "product_id": product_id})
+                 "box_barcode": box_barcode, "image_path": image_path, "product_id": product_id})
         else:
             product_id = insert("""INSERT INTO smartshop_products
-                (name, box_barcode, storage_quantity, buying_price, selling_price)
-                VALUES (:name, :box_barcode, :quantity, :buying_price, :selling_price)""",
+                (name, box_barcode, storage_quantity, buying_price, selling_price, image_path)
+                VALUES (:name, :box_barcode, :quantity, :buying_price, :selling_price, :image_path)""",
                 {"name": name, "box_barcode": box_barcode, "quantity": quantity,
-                 "buying_price": str(buying_price), "selling_price": str(selling_price)})
+                 "buying_price": str(buying_price), "selling_price": str(selling_price), "image_path": image_path})
         run("""INSERT INTO smartshop_stock_movements
             (product_id, movement_type, quantity, source_location, destination_location, note)
             VALUES (:product_id, 'RECEIVE', :quantity, 'SUPPLIER', 'STORAGE', 'Stock received')""",
