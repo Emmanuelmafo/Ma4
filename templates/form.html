@@ -140,25 +140,40 @@
   document.querySelectorAll('[data-scan-target]').forEach(button => {
     button.addEventListener('click', async () => {
       target = document.getElementById(button.dataset.scanTarget);
-      if (!window.Html5Qrcode) { alert('Barcode scanner could not load. Check your internet connection.'); return; }
-      await stopScanner();
       panel.hidden = false;
-      status.textContent = 'Requesting camera permission… Please choose Allow if your browser asks.';
+      status.textContent = 'Checking camera access…';
+
+      // Request permission first, immediately from the button tap. Do not wait
+      // for fullscreen or scanner setup before asking Android/Chrome.
+      if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        status.textContent = 'Camera access is unavailable in this browser view. Open SmartShop directly in Chrome using the website address, then try again.';
+        return;
+      }
+      if (!window.Html5Qrcode) {
+        status.textContent = 'The barcode scanner could not load. Check your internet connection and reload SmartShop.';
+        return;
+      }
+
+      let permissionStream;
       try {
-        // Request camera access directly from the tap so Android/Chrome can show
-        // its native permission prompt before switching into fullscreen.
-        const permissionStream = await navigator.mediaDevices.getUserMedia({
+        status.textContent = 'Your phone should ask for camera permission now. Tap Allow.';
+        permissionStream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: { ideal: 'environment' } },
           audio: false
         });
+        const videoTrack = permissionStream.getVideoTracks()[0];
+        const cameraId = videoTrack && videoTrack.getSettings ? videoTrack.getSettings().deviceId : null;
         permissionStream.getTracks().forEach(track => track.stop());
+        permissionStream = null;
+
+        await stopScanner();
+        panel.hidden = false;
+        status.textContent = 'Camera allowed. Starting scanner…';
         if (panel.requestFullscreen) { try { await panel.requestFullscreen(); } catch (e) {} }
         scanner = new Html5Qrcode('barcode-reader');
         await scanner.start(
-          { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
+          cameraId || { facingMode: 'environment' },
           { fps: 20,
-            // No qrbox crop: analyse the full camera frame so tilted or rotated barcodes
-            // are less likely to fall outside a small scanning window.
             showTorchButtonIfSupported: true,
             formatsToSupport: [
               Html5QrcodeSupportedFormats.EAN_13, Html5QrcodeSupportedFormats.EAN_8,
@@ -176,15 +191,16 @@
           }, () => {});
         status.textContent = 'Move the camera slowly over the barcode. Tilted and rotated barcodes are supported; keep the whole code visible and avoid glare.';
       } catch (error) {
+        if (permissionStream) permissionStream.getTracks().forEach(track => track.stop());
         const name = error && error.name;
         if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
-          status.textContent = 'Camera access was blocked. In Chrome, tap the site icon beside the address, open Permissions, set Camera to Allow, then reload SmartShop.';
+          status.textContent = 'Camera permission is blocked. In Chrome, tap the site icon beside the address → Permissions → Camera → Allow. Then reload SmartShop and scan again.';
         } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
           status.textContent = 'No camera was found on this device.';
         } else if (name === 'NotReadableError' || name === 'TrackStartError') {
-          status.textContent = 'The camera is busy. Close other apps using the camera and try again.';
+          status.textContent = 'The camera is being used by another app. Close that app and try again.';
         } else {
-          status.textContent = 'Camera could not start (' + (name || 'unknown error') + '). Check browser camera permission and try again.';
+          status.textContent = 'Camera could not start (' + (name || 'unknown error') + '). Check Chrome camera permission and try again.';
         }
         console.error('SmartShop camera error:', error);
       }
