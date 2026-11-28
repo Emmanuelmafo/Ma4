@@ -103,3 +103,5 @@ def init_db():
             connection.execute(text("ALTER TABLE smartshop_products ADD COLUMN image_path TEXT"))
         if "product_size" not in product_columns:
             connection.execute(text("ALTER TABLE smartshop_products ADD COLUMN product_size VARCHAR(100)"))
+        # Consolidate any former display stock into available stock.
+        connection.execute(text("UPDATE smartshop_products SET storage_quantity = storage_quantity + display_quantity, display_quantity = 0 WHERE display_quantity > 0"))
