@@ -83,6 +83,7 @@
   <div class="scan-row"><input id="pos-barcode" name="barcode" readonly placeholder="Scan product barcode"><button type="button" class="scan-button" data-scan-target="pos-barcode">Scan barcode</button></div>
   <label>Choose product if it has no barcode<select name="product_id"><option value="">Select product</option>{% for p in products %}<option value="{{p.id}}">{{p.name}} — {{p.storage_quantity}} available — K{{p.selling_price}}</option>{% endfor %}</select></label>
   <label>Quantity<input name="quantity" type="number" min="1" value="1" required></label>
+  <small>If you scan a box/pack barcode, quantity means number of boxes. SmartShop deducts all items inside each box too. If you scan an individual item barcode or choose a product manually, quantity means individual items.</small>
   <button type="submit">Complete sale</button>
 </form>
 {% endif %}
