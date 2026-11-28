@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block content %}
 <p class="eyebrow">SmartShop operations</p>
-<h1>{% if mode=='receive' %}Receive stock{% elif mode=='display' %}Prepare display items{% elif mode=='register_barcode' %}Register individual item barcodes{% else %}Point of Sale{% endif %}</h1>
+<h1>{% if mode=='receive' %}Receive stock{% elif mode=='display' %}{% elif mode=='register_barcode' %}Register individual item barcodes{% else %}Point of Sale{% endif %}</h1>
 <section class="panel">
 {% if mode=='receive' %}
 <form method="post" enctype="multipart/form-data">
@@ -43,7 +43,7 @@
 {% if products %}
   <h3>Search results</h3>
   {% for p in products %}
-    <p><a href="{{ url_for('register_item_barcode', product_id=p.id) }}">{{p.name}} — {{p.storage_quantity + p.display_quantity}} units in stock</a></p>
+    <p><a href="{{ url_for('register_item_barcode', product_id=p.id) }}">{{p.name}} — {{p.storage_quantity}} units in stock</a></p>
   {% endfor %}
 {% endif %}
 {% if selected_product %}
@@ -76,7 +76,7 @@
       <select name="link_product_id" required>
         <option value="">Select the matching product</option>
         {% for p in products %}
-          <option value="{{p.id}}">{{p.name}} — {{p.display_quantity}} on display — K{{p.selling_price}}</option>
+          <option value="{{p.id}}">{{p.name}} — {{p.storage_quantity}} available — K{{p.selling_price}}</option>
         {% endfor %}
       </select>
     </label>
@@ -87,7 +87,7 @@
 <form method="post">
   <label>Scan product barcode at checkout</label>
   <div class="scan-row"><input id="pos-barcode" name="barcode" readonly placeholder="Scan product barcode"><button type="button" class="scan-button" data-scan-target="pos-barcode">Scan barcode</button></div>
-  <label>Choose product if it has no barcode<select name="product_id"><option value="">Select product</option>{% for p in products %}<option value="{{p.id}}">{{p.name}} — {{p.display_quantity}} on display — K{{p.selling_price}}</option>{% endfor %}</select></label>
+  <label>Choose product if it has no barcode<select name="product_id"><option value="">Select product</option>{% for p in products %}<option value="{{p.id}}">{{p.name}} — {{p.storage_quantity}} available — K{{p.selling_price}}</option>{% endfor %}</select></label>
   <label>Quantity<input name="quantity" type="number" min="1" value="1" required></label>
   <button type="submit">Complete sale</button>
 </form>
