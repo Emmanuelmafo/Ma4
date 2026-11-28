@@ -68,16 +68,19 @@ def receive_stock():
         if existing:
             product_id = existing["id"]
             run("""UPDATE smartshop_products SET storage_quantity = storage_quantity + :quantity,
+                boxes_quantity = boxes_quantity + :boxes, units_per_box = :units_per_box,
                 selling_price = :selling_price, product_size = COALESCE(:product_size, product_size),
                 box_barcode = COALESCE(:box_barcode, box_barcode),
                 image_path = COALESCE(:image_path, image_path) WHERE id = :product_id""",
-                {"quantity": quantity, "selling_price": str(selling_price), "product_size": product_size,
+                {"quantity": quantity, "boxes": boxes, "units_per_box": units_per_box,
+                 "selling_price": str(selling_price), "product_size": product_size,
                  "box_barcode": box_barcode, "image_path": image_path, "product_id": product_id})
         else:
             product_id = insert("""INSERT INTO smartshop_products
-                (name, product_size, box_barcode, storage_quantity, selling_price, image_path)
-                VALUES (:name, :product_size, :box_barcode, :quantity, :selling_price, :image_path)""",
+                (name, product_size, box_barcode, storage_quantity, boxes_quantity, units_per_box, selling_price, image_path)
+                VALUES (:name, :product_size, :box_barcode, :quantity, :boxes, :units_per_box, :selling_price, :image_path)""",
                 {"name": name, "product_size": product_size, "box_barcode": box_barcode, "quantity": quantity,
+                 "boxes": boxes, "units_per_box": units_per_box,
                  "selling_price": str(selling_price), "image_path": image_path})
         run("""INSERT INTO smartshop_stock_movements
             (product_id, movement_type, quantity, source_location, destination_location, note)
@@ -128,14 +131,20 @@ def point_of_sale():
             selected_product_id = 0
 
         product = None
+        sale_as_boxes = False
         if barcode:
-            product = fetch_one("""SELECT p.* FROM smartshop_products p
-                LEFT JOIN smartshop_item_barcodes b ON b.product_id=p.id
-                WHERE b.barcode=:barcode OR p.box_barcode=:barcode""",
+            # A box/pack barcode represents whole boxes, not single units.
+            product = fetch_one(
+                "SELECT * FROM smartshop_products WHERE box_barcode=:barcode",
                 {"barcode": barcode})
+            if product:
+                sale_as_boxes = True
+            else:
+                product = fetch_one("""SELECT p.* FROM smartshop_products p
+                    JOIN smartshop_item_barcodes b ON b.product_id=p.id
+                    WHERE b.barcode=:barcode""", {"barcode": barcode})
 
-            # An unknown item barcode is linked inline at the till.
-            # The employee only chooses a product the first time this barcode appears.
+            # An unknown item barcode is linked inline at the till as an individual item barcode.
             if not product and selected_product_id:
                 selected = fetch_one(
                     "SELECT id, name FROM smartshop_products WHERE id=:id",
@@ -146,19 +155,16 @@ def point_of_sale():
                             VALUES (:product_id, :barcode)""",
                             {"product_id": selected_product_id, "barcode": barcode})
                     except Exception:
-                        # A simultaneous scan may have registered it already.
                         pass
                     product = fetch_one("""SELECT p.* FROM smartshop_products p
-                        LEFT JOIN smartshop_item_barcodes b ON b.product_id=p.id
-                        WHERE b.barcode=:barcode OR p.box_barcode=:barcode""",
-                        {"barcode": barcode})
+                        JOIN smartshop_item_barcodes b ON b.product_id=p.id
+                        WHERE b.barcode=:barcode""", {"barcode": barcode})
 
             if not product:
                 products = fetch_all(
                     "SELECT id, name, storage_quantity, selling_price FROM smartshop_products ORDER BY name")
                 return render_template("form.html", mode="pos", products=products,
                     unknown_barcode=barcode, scanned_quantity=max(quantity, 1))
-
         else:
             try:
                 product_id = int(request.form.get("product_id", "0"))
@@ -167,28 +173,43 @@ def point_of_sale():
             product = fetch_one(
                 "SELECT * FROM smartshop_products WHERE id=:id", {"id": product_id})
 
-        if not product or quantity <= 0 or quantity > product["storage_quantity"]:
-            flash("Product not found or insufficient stock.", "error")
+        if not product or quantity <= 0:
+            flash("Product not found or enter a valid sale quantity.", "error")
         else:
-            amount = Decimal(str(product["selling_price"])) * quantity
-            sale_id = insert(
-                "INSERT INTO smartshop_sales (total_amount) VALUES (:amount)",
-                {"amount": str(amount)})
-            run("""INSERT INTO smartshop_sale_items
-                (sale_id, product_id, quantity, unit_price)
-                VALUES (:sale_id, :product_id, :quantity, :price)""",
-                {"sale_id": sale_id, "product_id": product["id"],
-                 "quantity": quantity, "price": str(product["selling_price"])})
-            run("""UPDATE smartshop_products SET storage_quantity = storage_quantity - :quantity WHERE id = :product_id""", {"quantity": quantity, "product_id": product["id"]})
-            run("""INSERT INTO smartshop_stock_movements
-                (product_id, movement_type, quantity, source_location, destination_location, note)
-                VALUES (:product_id, 'SALE', :quantity, 'SHOP_STOCK', 'SOLD', 'POS sale')""",
-                {"product_id": product["id"], "quantity": quantity})
-            flash(f"Sale completed: {quantity} × {product['name']} = K{amount}.", "success")
+            units_sold = quantity * int(product["units_per_box"] or 1) if sale_as_boxes else quantity
+            boxes_sold = quantity if sale_as_boxes else 0
+            insufficient_boxes = sale_as_boxes and quantity > int(product["boxes_quantity"] or 0)
+            if insufficient_boxes or units_sold > int(product["storage_quantity"]):
+                flash("Insufficient stock. Check the number of complete boxes and available units.", "error")
+            else:
+                amount = Decimal(str(product["selling_price"])) * units_sold
+                sale_id = insert(
+                    "INSERT INTO smartshop_sales (total_amount) VALUES (:amount)",
+                    {"amount": str(amount)})
+                run("""INSERT INTO smartshop_sale_items
+                    (sale_id, product_id, quantity, unit_price)
+                    VALUES (:sale_id, :product_id, :quantity, :price)""",
+                    {"sale_id": sale_id, "product_id": product["id"],
+                     "quantity": units_sold, "price": str(product["selling_price"])})
+                run("""UPDATE smartshop_products
+                    SET storage_quantity = storage_quantity - :units,
+                        boxes_quantity = boxes_quantity - :boxes
+                    WHERE id = :product_id""",
+                    {"units": units_sold, "boxes": boxes_sold, "product_id": product["id"]})
+                run("""INSERT INTO smartshop_stock_movements
+                    (product_id, movement_type, quantity, source_location, destination_location, note)
+                    VALUES (:product_id, 'SALE', :quantity, 'SHOP_STOCK', 'SOLD', :note)""",
+                    {"product_id": product["id"], "quantity": units_sold,
+                     "note": f"POS sale: {boxes_sold} box(es)" if sale_as_boxes else "POS item sale"})
+                if sale_as_boxes:
+                    flash(f"Sale completed: {quantity} box(es) of {product['name']} ({units_sold} items) = K{amount}.", "success")
+                else:
+                    flash(f"Sale completed: {quantity} × {product['name']} = K{amount}.", "success")
         return redirect(url_for("point_of_sale"))
 
     smartshop_products = fetch_all("SELECT * FROM smartshop_products ORDER BY name")
     return render_template("form.html", mode="pos", products=smartshop_products)
+
 
 @app.get("/api/product/barcode/<barcode>")
 def barcode_lookup(barcode):
