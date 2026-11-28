@@ -1,5 +1,5 @@
 import os
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, inspect, text
 
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 if DATABASE_URL.startswith("postgres://"):
@@ -98,7 +98,6 @@ def init_db():
     with engine.begin() as connection:
         for statement in statements:
             connection.execute(text(statement))
-        try:
+        product_columns = {column["name"] for column in inspect(connection).get_columns("smartshop_products")}
+        if "image_path" not in product_columns:
             connection.execute(text("ALTER TABLE smartshop_products ADD COLUMN image_path TEXT"))
-        except Exception:
-            pass  # The column already exists.
