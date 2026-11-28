@@ -1,4 +1,8 @@
 import os
+import base64
+import json
+import urllib.error
+import urllib.request
 from decimal import Decimal, InvalidOperation
 from flask import Flask, flash, jsonify, redirect, render_template, request, url_for
 from database import fetch_all, fetch_one, init_db, insert, run
@@ -209,6 +213,65 @@ def barcode_lookup(barcode):
     if not product:
         return jsonify({"error": "Product not found"}), 404
     return jsonify(dict(product))
+
+
+@app.post("/api/ocr/product-label")
+def ocr_product_label():
+    """Return verbatim text detected by Google Cloud Vision; never generate or correct text."""
+    api_key = os.getenv("GOOGLE_CLOUD_VISION_API_KEY")
+    if not api_key:
+        return jsonify({"error": "OCR service is not configured yet. Add GOOGLE_CLOUD_VISION_API_KEY in Railway."}), 503
+
+    photo = request.files.get("photo")
+    if not photo or not photo.mimetype or not photo.mimetype.startswith("image/"):
+        return jsonify({"error": "Choose a valid product-label photo."}), 400
+
+    image_bytes = photo.read(8 * 1024 * 1024 + 1)
+    if not image_bytes or len(image_bytes) > 8 * 1024 * 1024:
+        return jsonify({"error": "Image must be smaller than 8 MB."}), 400
+
+    payload = {
+        "requests": [{
+            "image": {"content": base64.b64encode(image_bytes).decode("ascii")},
+            "features": [{"type": "TEXT_DETECTION"}]
+        }]
+    }
+    endpoint = "https://vision.googleapis.com/v1/images:annotate?key=" + api_key
+    req = urllib.request.Request(
+        endpoint,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST"
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=25) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        # Do not expose the API key or raw upstream request URL in the response.
+        try:
+            details = json.loads(error.read().decode("utf-8"))
+            message = details.get("error", {}).get("message", "Vision API request failed.")
+        except Exception:
+            message = "Vision API request failed."
+        app.logger.warning("Google Vision OCR HTTP error %s: %s", error.code, message)
+        return jsonify({"error": "Google Vision could not read the image. Check the Vision API key and billing settings."}), 502
+    except (urllib.error.URLError, TimeoutError):
+        return jsonify({"error": "Could not reach the OCR service. Please try again."}), 502
+    except (ValueError, json.JSONDecodeError):
+        return jsonify({"error": "The OCR service returned an unreadable response."}), 502
+
+    responses = result.get("responses", [])
+    first = responses[0] if responses else {}
+    if first.get("error"):
+        app.logger.warning("Google Vision OCR response error: %s", first["error"].get("message", "unknown"))
+        return jsonify({"error": "The OCR service could not process this photo."}), 502
+
+    annotations = first.get("textAnnotations", [])
+    detected_text = annotations[0].get("description", "") if annotations else ""
+    if not detected_text.strip():
+        return jsonify({"text": "", "message": "No readable text was detected. Retake the photo or type the name manually."})
+    # Preserve Google's transcription verbatim apart from surrounding whitespace.
+    return jsonify({"text": detected_text.strip()})
 
 @app.get("/health")
 def health():
