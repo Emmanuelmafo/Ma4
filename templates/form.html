@@ -15,9 +15,21 @@
     <label>Units per box<input type="number" name="units_per_box" min="0" value="12"></label>
     <label>Size<input type="text" name="product_size" maxlength="100" placeholder="e.g. 500ml, 1L, 250g, Small"></label>
   </div>
-  <label>Box / pack barcode (scan only)</label>
-  <div class="scan-row"><input id="box-barcode" name="box_barcode" readonly placeholder="Scan box barcode"><button type="button" class="scan-button" data-scan-target="box-barcode">Scan barcode</button></div>
-  <small>Only the box barcode is needed here. The first time an item barcode is scanned at checkout, SmartShop will ask which product it belongs to and remember it automatically.</small>
+  <fieldset style="border:0;padding:0;margin:12px 0">
+    <legend>Does this product have a barcode?</legend>
+    <label style="display:inline-flex;align-items:center;gap:8px;margin-right:18px">
+      <input type="radio" name="barcode_choice" value="yes" checked data-barcode-choice> Yes, scan barcode
+    </label>
+    <label style="display:inline-flex;align-items:center;gap:8px">
+      <input type="radio" name="barcode_choice" value="no" data-barcode-choice> No barcode
+    </label>
+  </fieldset>
+  <div id="box-barcode-section">
+    <label>Box / pack barcode (scan only)</label>
+    <div class="scan-row"><input id="box-barcode" name="box_barcode" readonly placeholder="Scan box barcode"><button type="button" class="scan-button" data-scan-target="box-barcode">Scan barcode</button></div>
+    <small>Scan the barcode on the box or pack. Individual item barcodes can still be linked later at checkout.</small>
+  </div>
+  <p id="no-barcode-note" hidden><small>No barcode is required. The product will be saved by name and can be selected manually at checkout.</small></p>
   <div class="grid">
     <label>Selling price per unit<input name="selling_price" type="number" min="0" step="0.01" value="0"></label>
   </div>
@@ -90,6 +102,19 @@
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <script>
 (() => {
+  const barcodeSection = document.getElementById('box-barcode-section');
+  const noBarcodeNote = document.getElementById('no-barcode-note');
+  const barcodeChoices = document.querySelectorAll('[data-barcode-choice]');
+  const boxBarcode = document.getElementById('box-barcode');
+  function updateBarcodeChoice() {
+    const useBarcode = document.querySelector('[data-barcode-choice]:checked')?.value !== 'no';
+    if (barcodeSection) barcodeSection.hidden = !useBarcode;
+    if (noBarcodeNote) noBarcodeNote.hidden = useBarcode;
+    if (!useBarcode && boxBarcode) boxBarcode.value = '';
+  }
+  barcodeChoices.forEach(choice => choice.addEventListener('change', updateBarcodeChoice));
+  updateBarcodeChoice();
+
   let scanner = null;
   let target = null;
   const panel = document.getElementById('scanner-panel');
