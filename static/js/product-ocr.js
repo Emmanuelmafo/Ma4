@@ -9,7 +9,8 @@
 
   function makeVariants(file) {
     return createImageBitmap(file).then(bitmap => {
-      const scale = Math.min(3, Math.max(2, 1800 / Math.max(bitmap.width, bitmap.height)));
+      const longestSide = Math.max(bitmap.width, bitmap.height);
+      const scale = longestSide > 1600 ? 1600 / longestSide : (longestSide < 900 ? 1.5 : 1);
       const width = Math.round(bitmap.width * scale);
       const height = Math.round(bitmap.height * scale);
       const source = document.createElement('canvas');
@@ -43,18 +44,7 @@
       }
       grayContext.putImageData(imageData, 0, 0);
 
-      const threshold = document.createElement('canvas');
-      threshold.width = width;
-      threshold.height = height;
-      const thresholdContext = threshold.getContext('2d', { willReadFrequently: true });
-      thresholdContext.drawImage(gray, 0, 0);
-      const thresholdData = thresholdContext.getImageData(0, 0, width, height);
-      for (let i = 0; i < thresholdData.data.length; i += 4) {
-        const value = thresholdData.data[i] > 155 ? 255 : 0;
-        thresholdData.data[i] = thresholdData.data[i + 1] = thresholdData.data[i + 2] = value;
-      }
-      thresholdContext.putImageData(thresholdData, 0, 0);
-      return [original, gray, threshold];
+      return [original, gray];
     });
   }
 
@@ -85,22 +75,25 @@
       statusText.textContent = 'Preparing clearer photo versions…';
       const variants = await makeVariants(file);
       const worker = await getWorker();
-      const layouts = [
-        Tesseract.PSM.SPARSE_TEXT,
-        Tesseract.PSM.SINGLE_BLOCK,
-        Tesseract.PSM.SINGLE_LINE
-      ];
-      let best = { text: '', confidence: -1 };
+      statusText.textContent = 'Reading the original photo…';
+      await worker.setParameters({ tessedit_pageseg_mode: Tesseract.PSM.SPARSE_TEXT });
+      const first = await worker.recognize(variants[0]);
+      let best = {
+        text: (first.data.text || '').trim(),
+        confidence: Number(first.data.confidence || 0)
+      };
 
-      for (let i = 0; i < variants.length; i++) {
-        for (const layout of layouts) {
-          statusText.textContent = 'Reading photo version ' + (i + 1) + ' of ' + variants.length + '…';
-          await worker.setParameters({ tessedit_pageseg_mode: layout });
-          const result = await worker.recognize(variants[i]);
-          const text = (result.data.text || '').trim();
-          const confidence = Number(result.data.confidence || 0);
-          if (text && confidence > best.confidence) best = { text, confidence };
-        }
+      // Only run a second pass when the first result is weak.
+      // This avoids nine full OCR passes on slower phones.
+      if (!best.text || best.confidence < 65) {
+        statusText.textContent = 'Improving a weak reading…';
+        await worker.setParameters({ tessedit_pageseg_mode: Tesseract.PSM.SINGLE_BLOCK });
+        const second = await worker.recognize(variants[1]);
+        const candidate = {
+          text: (second.data.text || '').trim(),
+          confidence: Number(second.data.confidence || 0)
+        };
+        if (candidate.text && candidate.confidence > best.confidence) best = candidate;
       }
 
       if (!best.text) {
