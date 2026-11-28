@@ -101,3 +101,5 @@ def init_db():
         product_columns = {column["name"] for column in inspect(connection).get_columns("smartshop_products")}
         if "image_path" not in product_columns:
             connection.execute(text("ALTER TABLE smartshop_products ADD COLUMN image_path TEXT"))
+        if "product_size" not in product_columns:
+            connection.execute(text("ALTER TABLE smartshop_products ADD COLUMN product_size VARCHAR(100)"))
