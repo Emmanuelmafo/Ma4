@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block content %}
 <p class="eyebrow">SmartShop operations</p>
-<h1>{% if mode=='receive' %}Receive stock{% elif mode=='display' %}{% elif mode=='register_barcode' %}Register individual item barcodes{% else %}Point of Sale{% endif %}</h1>
+<h1>{% if mode=='receive' %}Receive stock{% elif mode=='register_barcode' %}Register individual item barcodes{% else %}Point of Sale{% endif %}</h1>
 <section class="panel">
 {% if mode=='receive' %}
 <form method="post" enctype="multipart/form-data">
@@ -58,12 +58,6 @@
     <button type="submit">Register scanned item barcode</button>
   </form>
 {% endif %}
-{% elif mode=='display' %}
-<form method="post">
-  <label>Product<select name="product_id" required><option value="">Select product</option>{% for p in products %}<option value="{{p.id}}">{{p.name}} — {{p.storage_quantity}} in storage</option>{% endfor %}</select></label>
-  <label>Quantity to move<input name="quantity" type="number" min="1" required></label>
-  <button type="submit">Move to display</button>
-</form>
 {% else %}
 {% if unknown_barcode %}
   <div class="notice">
