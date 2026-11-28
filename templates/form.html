@@ -3,13 +3,13 @@
 <h1>{% if mode=='receive' %}Receive stock{% elif mode=='display' %}Prepare display items{% elif mode=='register_barcode' %}Register individual item barcodes{% else %}Point of Sale{% endif %}</h1>
 <section class="panel">
 {% if mode=='receive' %}
-<form method="post">
+<form method="post" enctype="multipart/form-data">
   <label>Product name<input id="product-name" name="name" required placeholder="e.g. 1L Cooking Oil"></label>
-  <div class="ocr-tools">
-    <label>Capture product name with camera (OCR)<input id="label-photo" type="file" accept="image/*" capture="environment"></label>
-    <button type="button" id="read-label">Read name from photo</button>
-    <small id="ocr-status" aria-live="polite">Take a clear, close-up photo of the printed product name. Check the result before saving.</small>
-  </div>
+  <label>Product picture
+    <input id="product-image" name="product_image" type="file" accept="image/jpeg,image/png,image/webp" capture="environment">
+  </label>
+  <small>Add a clear product photo. JPG, PNG or WEBP; maximum 5 MB.</small>
+  <img id="product-image-preview" alt="Product photo preview" hidden style="max-width:180px;max-height:180px;object-fit:contain;border-radius:12px;margin-top:8px">
   <div class="grid">
     <label>Number of boxes<input type="number" name="boxes" min="0" value="1"></label>
     <label>Units per box<input type="number" name="units_per_box" min="0" value="12"></label>
@@ -131,7 +131,18 @@
 })();
 </script>
 {% if mode=='receive' %}
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
-<script src="{{ url_for('static', filename='js/product-ocr.js') }}"></script>
+<script>
+(() => {
+  const input = document.getElementById("product-image");
+  const preview = document.getElementById("product-image-preview");
+  if (!input || !preview) return;
+  input.addEventListener("change", () => {
+    const file = input.files && input.files[0];
+    if (!file) { preview.removeAttribute("src"); preview.hidden = true; return; }
+    preview.src = URL.createObjectURL(file);
+    preview.hidden = false;
+  });
+})();
+</script>
 {% endif %}
 {% endblock %}
