@@ -8,7 +8,7 @@
   <div class="ocr-tools">
     <label>Capture product name with camera (OCR)<input id="label-photo" type="file" accept="image/*" capture="environment"></label>
     <button type="button" id="read-label">Read name from photo</button>
-    <small id="ocr-status">Take a clear photo of the printed product name. Check the result before saving.</small>
+    <small id="ocr-status" aria-live="polite">Take a clear, close-up photo of the printed product name. Check the result before saving.</small>
   </div>
   <div class="grid">
     <label>Number of boxes<input type="number" name="boxes" min="0" value="1"></label>
@@ -131,49 +131,7 @@
 })();
 </script>
 {% if mode=='receive' %}
-<script>
-(() => {
-  const photoInput = document.getElementById('label-photo');
-  const readButton = document.getElementById('read-label');
-  const nameInput = document.getElementById('product-name');
-  const statusText = document.getElementById('ocr-status');
-
-  readButton.addEventListener('click', async () => {
-    const file = photoInput.files && photoInput.files[0];
-    if (!file) {
-      statusText.textContent = 'Take or select a clear, close-up photo of the printed product name.';
-      return;
-    }
-    if (!file.type.startsWith('image/')) {
-      statusText.textContent = 'Please choose an image file.';
-      return;
-    }
-    if (file.size > 8 * 1024 * 1024) {
-      statusText.textContent = 'Choose a photo smaller than 8 MB.';
-      return;
-    }
-
-    readButton.disabled = true;
-    statusText.textContent = 'Reading the actual photo with Google Cloud Vision…';
-    try {
-      const body = new FormData();
-      body.append('photo', file, file.name || 'product-label.jpg');
-      const response = await fetch('{{ url_for("ocr_product_label") }}', { method: 'POST', body });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'OCR request failed.');
-      if (!result.text) {
-        statusText.textContent = result.message || 'No readable text was detected. Retake the photo or type the name manually.';
-        return;
-      }
-      nameInput.value = result.text;
-      statusText.textContent = 'Text detected directly from your photo. Check it against the label before saving; SmartShop has not generated or completed any words.';
-    } catch (error) {
-      statusText.textContent = error.message || 'Could not read this photo. Try again or type the name manually.';
-    } finally {
-      readButton.disabled = false;
-    }
-  });
-})();
-</script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script src="{{ url_for('static', filename='js/product-ocr.js') }}"></script>
 {% endif %}
 {% endblock %}
