@@ -87,11 +87,27 @@
 </form>
 {% endif %}
 {% endif %}
-<div id="scanner-panel" hidden style="margin-top:16px">
-  <div id="barcode-reader" style="width:100%"></div>
-  <button type="button" id="stop-scanner">Stop camera</button>
-  <p id="scan-status" aria-live="polite">Allow camera access to scan a barcode.</p>
+<div id="scanner-panel" hidden role="dialog" aria-modal="true" aria-label="Full-screen barcode scanner">
+  <div class="scanner-topbar"><strong>Scan barcode</strong><button type="button" id="stop-scanner" aria-label="Close scanner">✕ Close</button></div>
+  <div id="barcode-reader"></div>
+  <div class="scanner-guidance"><div class="scanner-frame" aria-hidden="true"></div><p id="scan-status" aria-live="polite">Allow camera access, then point it at the barcode.</p></div>
 </div>
+<style>
+  #scanner-panel[hidden]{display:none!important}
+  #scanner-panel{position:fixed;inset:0;z-index:99999;width:100vw;height:100vh;height:100dvh;overflow:hidden;background:#050505;color:#fff;display:flex;flex-direction:column;margin:0;padding:0}
+  #scanner-panel:fullscreen{width:100%;height:100%}
+  .scanner-topbar{position:absolute;z-index:3;top:0;left:0;right:0;min-height:64px;padding:max(12px,env(safe-area-inset-top)) 16px 12px;display:flex;align-items:center;justify-content:space-between;background:linear-gradient(#000b,transparent)}
+  .scanner-topbar strong{color:#fff;font-size:18px}
+  #stop-scanner{border:0;border-radius:10px;padding:11px 16px;background:#fff;color:#111;font-weight:700}
+  #barcode-reader{position:absolute;inset:0;width:100%!important;height:100%!important;border:0!important}
+  #barcode-reader video{width:100%!important;height:100%!important;object-fit:cover!important}
+  #barcode-reader canvas,#barcode-reader img{display:none!important}
+  #barcode-reader__scan_region{min-height:100%!important}
+  #barcode-reader__dashboard{display:none!important}
+  .scanner-guidance{position:absolute;z-index:2;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none}
+  .scanner-frame{width:min(82vw,440px);height:150px;border:3px solid #fff;border-radius:18px;box-shadow:0 0 0 9999px #0003}
+  #scan-status{position:absolute;bottom:max(30px,env(safe-area-inset-bottom));left:18px;right:18px;margin:0;padding:14px;border-radius:12px;background:#000b;color:#fff;text-align:center;font-size:15px}
+</style>
 </section>
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <script>
@@ -119,6 +135,7 @@
       scanner = null;
     }
     panel.hidden = true;
+    if (document.fullscreenElement === panel) { try { await document.exitFullscreen(); } catch (e) {} }
   }
   document.querySelectorAll('[data-scan-target]').forEach(button => {
     button.addEventListener('click', async () => {
@@ -127,6 +144,7 @@
       await stopScanner();
       panel.hidden = false;
       status.textContent = 'Starting camera…';
+      if (panel.requestFullscreen) { try { await panel.requestFullscreen(); } catch (e) {} }
       scanner = new Html5Qrcode('barcode-reader');
       try {
         await scanner.start({ facingMode: 'environment' },
