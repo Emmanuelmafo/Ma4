@@ -131,49 +131,7 @@
 })();
 </script>
 {% if mode=='receive' %}
-<script>
-(() => {
-  const photoInput = document.getElementById('label-photo');
-  const readButton = document.getElementById('read-label');
-  const nameInput = document.getElementById('product-name');
-  const statusText = document.getElementById('ocr-status');
-
-  readButton.addEventListener('click', async () => {
-    const file = photoInput.files && photoInput.files[0];
-    if (!file) {
-      statusText.textContent = 'Take or select a clear, close-up photo of the printed product name.';
-      return;
-    }
-    if (!file.type.startsWith('image/')) {
-      statusText.textContent = 'Please choose an image file.';
-      return;
-    }
-    readButton.disabled = true;
-    statusText.textContent = 'Sending the photo to Google Cloud Vision OCR…';
-    try {
-      const body = new FormData();
-      body.append('photo', file, file.name || 'product-label.jpg');
-      const response = await fetch('{{ url_for("ocr_product_label") }}', {
-        method: 'POST',
-        body
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'OCR request failed.');
-      if (!result.text) {
-        statusText.textContent = result.message || 'No readable text was detected. Retake the photo or type the name manually.';
-        return;
-      }
-      // Insert only the OCR provider's literal transcription. No AI, correction,
-      // completion, guessing, or generated product-name text is used.
-      nameInput.value = result.text;
-      statusText.textContent = 'Raw text read from the photo. Check it carefully before saving; SmartShop has not corrected or generated any words.';
-    } catch (error) {
-      statusText.textContent = error.message || 'Could not read that photo. Try again or type the name manually.';
-    } finally {
-      readButton.disabled = false;
-    }
-  });
-})();
-</script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script src="{{ url_for('static', filename='js/product-ocr.js') }}"></script>
 {% endif %}
 {% endblock %}
