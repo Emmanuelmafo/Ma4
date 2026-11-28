@@ -98,3 +98,7 @@ def init_db():
     with engine.begin() as connection:
         for statement in statements:
             connection.execute(text(statement))
+        try:
+            connection.execute(text("ALTER TABLE smartshop_products ADD COLUMN image_path TEXT"))
+        except Exception:
+            pass  # The column already exists.
