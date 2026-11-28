@@ -27,8 +27,7 @@ def home():
 def dashboard(role):
     if role not in {"owner", "manager", "employee"}:
         role = "owner"
-    totals = fetch_one("""SELECT COALESCE(SUM(storage_quantity), 0) AS storage,
-               COALESCE(SUM(display_quantity), 0) AS display FROM smartshop_products""")
+    totals = fetch_one("""SELECT COALESCE(SUM(storage_quantity), 0) AS stock FROM smartshop_products""")
     product_count = fetch_one("SELECT COUNT(*) AS count FROM smartshop_products")["count"]
     today_sales = fetch_one("""SELECT COALESCE(SUM(total_amount), 0) AS amount
         FROM smartshop_sales WHERE DATE(created_at) = CURRENT_DATE""")["amount"]
@@ -109,38 +108,13 @@ def register_item_barcode():
         return redirect(url_for("register_item_barcode", product_id=product_id))
     search = request.args.get("search", "").strip()
     selected_id = request.args.get("product_id", type=int)
-    matches = fetch_all("SELECT id, name, storage_quantity, display_quantity FROM smartshop_products WHERE LOWER(name) LIKE LOWER(:term) ORDER BY name LIMIT 20",
+    matches = fetch_all("SELECT id, name, storage_quantity FROM smartshop_products WHERE LOWER(name) LIKE LOWER(:term) ORDER BY name LIMIT 20",
                         {"term": f"%{search}%"}) if search else []
     selected = fetch_one("SELECT id, name FROM smartshop_products WHERE id=:id", {"id": selected_id}) if selected_id else None
     barcode_count = fetch_one("SELECT COUNT(*) AS count FROM smartshop_item_barcodes WHERE product_id=:id",
                               {"id": selected_id})["count"] if selected_id else 0
     return render_template("form.html", mode="register_barcode", products=matches,
                            selected_product=selected, barcode_count=barcode_count, search=search)
-
-@app.route("/manager/display", methods=["GET", "POST"])
-def move_to_display():
-    if request.method == "POST":
-        try:
-            product_id = int(request.form.get("product_id", "0"))
-            quantity = int(request.form.get("quantity", "0"))
-        except ValueError:
-            flash("Choose a product and enter a valid quantity.", "error")
-            return redirect(url_for("move_to_display"))
-        product = fetch_one("SELECT * FROM smartshop_products WHERE id=:id", {"id": product_id})
-        if not product or quantity <= 0 or quantity > product["storage_quantity"]:
-            flash("Insufficient storage stock or invalid quantity.", "error")
-        else:
-            run("""UPDATE smartshop_products SET storage_quantity = storage_quantity - :quantity,
-                display_quantity = display_quantity + :quantity WHERE id = :id""",
-                {"quantity": quantity, "id": product_id})
-            run("""INSERT INTO smartshop_stock_movements
-                (product_id, movement_type, quantity, source_location, destination_location, note)
-                VALUES (:id, 'TRANSFER', :quantity, 'STORAGE', 'DISPLAY', 'Prepared for display')""",
-                {"id": product_id, "quantity": quantity})
-            flash("Stock moved to display. Total stock remains unchanged.", "success")
-        return redirect(url_for("move_to_display"))
-    smartshop_products = fetch_all("SELECT * FROM smartshop_products ORDER BY name")
-    return render_template("form.html", mode="display", products=smartshop_products)
 
 @app.route("/employee/pos", methods=["GET", "POST"])
 def point_of_sale():
@@ -181,7 +155,7 @@ def point_of_sale():
 
             if not product:
                 products = fetch_all(
-                    "SELECT id, name, display_quantity, selling_price FROM smartshop_products ORDER BY name")
+                    "SELECT id, name, storage_quantity, selling_price FROM smartshop_products ORDER BY name")
                 return render_template("form.html", mode="pos", products=products,
                     unknown_barcode=barcode, scanned_quantity=max(quantity, 1))
 
@@ -193,8 +167,8 @@ def point_of_sale():
             product = fetch_one(
                 "SELECT * FROM smartshop_products WHERE id=:id", {"id": product_id})
 
-        if not product or quantity <= 0 or quantity > product["display_quantity"]:
-            flash("Product not found or insufficient display stock.", "error")
+        if not product or quantity <= 0 or quantity > product["storage_quantity"]:
+            flash("Product not found or insufficient stock.", "error")
         else:
             amount = Decimal(str(product["selling_price"])) * quantity
             sale_id = insert(
@@ -205,13 +179,10 @@ def point_of_sale():
                 VALUES (:sale_id, :product_id, :quantity, :price)""",
                 {"sale_id": sale_id, "product_id": product["id"],
                  "quantity": quantity, "price": str(product["selling_price"])})
-            run("""UPDATE smartshop_products
-                SET display_quantity = display_quantity - :quantity
-                WHERE id = :product_id""",
-                {"quantity": quantity, "product_id": product["id"]})
+            run("""UPDATE smartshop_products SET storage_quantity = storage_quantity - :quantity WHERE id = :product_id""", {"quantity": quantity, "product_id": product["id"]})
             run("""INSERT INTO smartshop_stock_movements
                 (product_id, movement_type, quantity, source_location, destination_location, note)
-                VALUES (:product_id, 'SALE', :quantity, 'DISPLAY', 'SOLD', 'POS sale')""",
+                VALUES (:product_id, 'SALE', :quantity, 'SHOP_STOCK', 'SOLD', 'POS sale')""",
                 {"product_id": product["id"], "quantity": quantity})
             flash(f"Sale completed: {quantity} × {product['name']} = K{amount}.", "success")
         return redirect(url_for("point_of_sale"))
@@ -221,7 +192,7 @@ def point_of_sale():
 
 @app.get("/api/product/barcode/<barcode>")
 def barcode_lookup(barcode):
-    product = fetch_one("""SELECT p.id, p.name, p.selling_price, p.display_quantity FROM smartshop_products p
+    product = fetch_one("""SELECT p.id, p.name, p.selling_price, p.storage_quantity FROM smartshop_products p
         LEFT JOIN smartshop_item_barcodes b ON b.product_id=p.id
         WHERE b.barcode=:barcode OR p.box_barcode=:barcode""", {"barcode": barcode})
     if not product:
