@@ -147,17 +147,27 @@
       if (panel.requestFullscreen) { try { await panel.requestFullscreen(); } catch (e) {} }
       scanner = new Html5Qrcode('barcode-reader');
       try {
-        await scanner.start({ facingMode: 'environment' },
-          { fps: 12, qrbox: { width: 280, height: 140 },
-            formatsToSupport: [Html5QrcodeSupportedFormats.EAN_13, Html5QrcodeSupportedFormats.EAN_8,
+        await scanner.start(
+          { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
+          { fps: 20,
+            // No qrbox crop: analyse the full camera frame so tilted or rotated barcodes
+            // are less likely to fall outside a small scanning window.
+            showTorchButtonIfSupported: true,
+            formatsToSupport: [
+              Html5QrcodeSupportedFormats.EAN_13, Html5QrcodeSupportedFormats.EAN_8,
               Html5QrcodeSupportedFormats.UPC_A, Html5QrcodeSupportedFormats.UPC_E,
-              Html5QrcodeSupportedFormats.CODE_128, Html5QrcodeSupportedFormats.CODE_39] },
+              Html5QrcodeSupportedFormats.UPC_EAN_EXTENSION,
+              Html5QrcodeSupportedFormats.CODE_128, Html5QrcodeSupportedFormats.CODE_39,
+              Html5QrcodeSupportedFormats.CODE_93, Html5QrcodeSupportedFormats.ITF,
+              Html5QrcodeSupportedFormats.CODABAR, Html5QrcodeSupportedFormats.RSS_14,
+              Html5QrcodeSupportedFormats.RSS_EXPANDED
+            ] },
           async decodedText => {
             target.value = decodedText;
             status.textContent = 'Barcode scanned successfully: ' + decodedText;
             await stopScanner();
           }, () => {});
-        status.textContent = 'Point the camera at the barcode.';
+        status.textContent = 'Move the camera slowly over the barcode. Tilted and rotated barcodes are supported; keep the whole code visible and avoid glare.';
       } catch (error) {
         status.textContent = 'Could not start camera. Allow camera permission and use the secure HTTPS site.';
       }
