@@ -7,50 +7,64 @@
 
   let workerPromise;
 
-  function makeVariants(file) {
-    return createImageBitmap(file).then(bitmap => {
-      const longestSide = Math.max(bitmap.width, bitmap.height);
-      const scale = longestSide > 1600 ? 1600 / longestSide : (longestSide < 900 ? 1.5 : 1);
-      const width = Math.round(bitmap.width * scale);
-      const height = Math.round(bitmap.height * scale);
-      const source = document.createElement('canvas');
-      source.width = width;
-      source.height = height;
-      const sourceContext = source.getContext('2d', { willReadFrequently: true });
-      sourceContext.imageSmoothingEnabled = true;
-      sourceContext.imageSmoothingQuality = 'high';
-      sourceContext.drawImage(bitmap, 0, 0, width, height);
-      bitmap.close();
+  async function preparePhoto(file) {
+    const bitmap = await createImageBitmap(file);
+    const maxSide = 2200;
+    const scale = Math.min(2, maxSide / Math.max(bitmap.width, bitmap.height));
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    const original = document.createElement('canvas');
+    original.width = width;
+    original.height = height;
+    const ctx = original.getContext('2d', { willReadFrequently: true });
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bitmap, 0, 0, width, height);
+    bitmap.close();
 
-      const original = source;
-      const gray = document.createElement('canvas');
-      gray.width = width;
-      gray.height = height;
-      const grayContext = gray.getContext('2d', { willReadFrequently: true });
-      grayContext.drawImage(original, 0, 0);
-      const imageData = grayContext.getImageData(0, 0, width, height);
-      const pixels = imageData.data;
-      let min = 255, max = 0;
-      for (let i = 0; i < pixels.length; i += 4) {
-        const value = Math.round(0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2]);
-        pixels[i] = pixels[i + 1] = pixels[i + 2] = value;
-        min = Math.min(min, value);
-        max = Math.max(max, value);
-      }
-      const range = Math.max(1, max - min);
-      for (let i = 0; i < pixels.length; i += 4) {
-        const value = Math.max(0, Math.min(255, ((pixels[i] - min) / range - 0.5) * 1.65 * 255 + 127.5));
-        pixels[i] = pixels[i + 1] = pixels[i + 2] = value;
-      }
-      grayContext.putImageData(imageData, 0, 0);
+    // Improve faded print while retaining the original colour image as a fallback.
+    const enhanced = document.createElement('canvas');
+    enhanced.width = width;
+    enhanced.height = height;
+    const ectx = enhanced.getContext('2d', { willReadFrequently: true });
+    ectx.drawImage(original, 0, 0);
+    const frame = ectx.getImageData(0, 0, width, height);
+    const px = frame.data;
+    let min = 255, max = 0;
+    for (let i = 0; i < px.length; i += 4) {
+      const y = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+      min = Math.min(min, y);
+      max = Math.max(max, y);
+    }
+    const range = Math.max(35, max - min);
+    for (let i = 0; i < px.length; i += 4) {
+      const y = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+      const v = Math.max(0, Math.min(255, ((y - min) / range) * 255));
+      px[i] = px[i + 1] = px[i + 2] = v;
+    }
+    ectx.putImageData(frame, 0, 0);
 
-      return [original, gray];
-    });
+    // A central crop can help when the product label occupies the middle of the photo.
+    // Keep the full-image passes first so text near the edges is not lost.
+    const crop = document.createElement('canvas');
+    crop.width = Math.round(width * 0.82);
+    crop.height = Math.round(height * 0.82);
+    crop.getContext('2d').drawImage(
+      enhanced,
+      Math.round(width * 0.09), Math.round(height * 0.09),
+      crop.width, crop.height,
+      0, 0, crop.width, crop.height
+    );
+    return [original, enhanced, crop];
   }
 
   async function getWorker() {
-    if (!window.Tesseract) throw new Error('Tesseract could not load. Check your internet connection and try again.');
-    if (!workerPromise) workerPromise = Tesseract.createWorker('eng', 1);
+    if (!window.Tesseract) {
+      throw new Error('OCR engine did not load. Check your internet connection and try again.');
+    }
+    if (!workerPromise) {
+      workerPromise = Tesseract.createWorker('eng', 1);
+    }
     return workerPromise;
   }
 
@@ -72,36 +86,40 @@
     readButton.disabled = true;
     nameInput.value = '';
     try {
-      statusText.textContent = 'Preparing clearer photo versions…';
-      const variants = await makeVariants(file);
+      statusText.textContent = 'Preparing the actual product photo…';
+      const variants = await preparePhoto(file);
       const worker = await getWorker();
-      statusText.textContent = 'Reading the original photo…';
-      await worker.setParameters({ tessedit_pageseg_mode: Tesseract.PSM.SPARSE_TEXT });
-      const first = await worker.recognize(variants[0]);
-      let best = {
-        text: (first.data.text || '').trim(),
-        confidence: Number(first.data.confidence || 0)
-      };
+      const passes = [
+        { image: variants[0], mode: Tesseract.PSM.SPARSE_TEXT, label: 'reading the full photo' },
+        { image: variants[1], mode: Tesseract.PSM.SPARSE_TEXT, label: 'enhancing faded label text' },
+        { image: variants[2], mode: Tesseract.PSM.SINGLE_BLOCK, label: 'checking the label area' }
+      ];
+      let best = { text: '', confidence: 0 };
 
-      // Only run a second pass when the first result is weak.
-      // This avoids nine full OCR passes on slower phones.
-      if (!best.text || best.confidence < 65) {
-        statusText.textContent = 'Improving a weak reading…';
-        await worker.setParameters({ tessedit_pageseg_mode: Tesseract.PSM.SINGLE_BLOCK });
-        const second = await worker.recognize(variants[1]);
-        const candidate = {
-          text: (second.data.text || '').trim(),
-          confidence: Number(second.data.confidence || 0)
-        };
-        if (candidate.text && candidate.confidence > best.confidence) best = candidate;
+      for (let i = 0; i < passes.length; i++) {
+        if (i === 0) statusText.textContent = 'Reading text directly from your photo…';
+        else statusText.textContent = 'Checking an improved view (' + (i + 1) + ' of 3)…';
+
+        await worker.setParameters({
+          tessedit_pageseg_mode: passes[i].mode,
+          preserve_interword_spaces: '1'
+        });
+        const result = await worker.recognize(passes[i].image);
+        const text = (result.data.text || '').replace(/[\t ]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+        const confidence = Number(result.data.confidence || 0);
+        if (text && confidence > best.confidence) best = { text, confidence };
+        if (best.confidence >= 78) break;
       }
 
-      if (!best.text) {
-        statusText.textContent = 'No readable text was detected. Retake a closer, sharper photo or type the name manually.';
+      if (!best.text || best.confidence < 45) {
+        statusText.textContent = 'The photo is not clear enough for a reliable reading (best confidence ' +
+          Math.round(best.confidence) + '%). Move closer, keep the label flat and well-lit, then try again. You can also type the name.';
         return;
       }
+
       nameInput.value = best.text;
-      statusText.textContent = 'Tesseract detected this text (confidence ' + Math.round(best.confidence) + '%). Check and correct it before saving. OCR may still make mistakes.';
+      statusText.textContent = 'Text read from your photo (' + Math.round(best.confidence) +
+        '% confidence). Check every word against the label before saving. SmartShop does not invent missing words.';
     } catch (error) {
       statusText.textContent = error.message || 'Could not read this photo. Try again or type the name manually.';
     } finally {
