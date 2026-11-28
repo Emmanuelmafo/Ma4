@@ -143,10 +143,17 @@
       if (!window.Html5Qrcode) { alert('Barcode scanner could not load. Check your internet connection.'); return; }
       await stopScanner();
       panel.hidden = false;
-      status.textContent = 'Starting camera…';
-      if (panel.requestFullscreen) { try { await panel.requestFullscreen(); } catch (e) {} }
-      scanner = new Html5Qrcode('barcode-reader');
+      status.textContent = 'Requesting camera permission… Please choose Allow if your browser asks.';
       try {
+        // Request camera access directly from the tap so Android/Chrome can show
+        // its native permission prompt before switching into fullscreen.
+        const permissionStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false
+        });
+        permissionStream.getTracks().forEach(track => track.stop());
+        if (panel.requestFullscreen) { try { await panel.requestFullscreen(); } catch (e) {} }
+        scanner = new Html5Qrcode('barcode-reader');
         await scanner.start(
           { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
           { fps: 20,
@@ -169,7 +176,17 @@
           }, () => {});
         status.textContent = 'Move the camera slowly over the barcode. Tilted and rotated barcodes are supported; keep the whole code visible and avoid glare.';
       } catch (error) {
-        status.textContent = 'Could not start camera. Allow camera permission and use the secure HTTPS site.';
+        const name = error && error.name;
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+          status.textContent = 'Camera access was blocked. In Chrome, tap the site icon beside the address, open Permissions, set Camera to Allow, then reload SmartShop.';
+        } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+          status.textContent = 'No camera was found on this device.';
+        } else if (name === 'NotReadableError' || name === 'TrackStartError') {
+          status.textContent = 'The camera is busy. Close other apps using the camera and try again.';
+        } else {
+          status.textContent = 'Camera could not start (' + (name || 'unknown error') + '). Check browser camera permission and try again.';
+        }
+        console.error('SmartShop camera error:', error);
       }
     });
   });
