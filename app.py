@@ -230,51 +230,6 @@ def barcode_lookup(barcode):
     return jsonify(dict(product))
 
 
-@app.post("/api/ocr/product-label")
-def ocr_product_label():
-    """Return text detected in the submitted photo by Google Cloud Vision."""
-    api_key = os.getenv("GOOGLE_CLOUD_VISION_API_KEY")
-    if not api_key:
-        return jsonify({"error": "Google Vision OCR is not configured. Add its API key in Railway."}), 503
-
-    photo = request.files.get("photo")
-    if not photo or not photo.mimetype or not photo.mimetype.startswith("image/"):
-        return jsonify({"error": "Choose a valid product-label photo."}), 400
-
-    image_bytes = photo.read(8 * 1024 * 1024 + 1)
-    if not image_bytes or len(image_bytes) > 8 * 1024 * 1024:
-        return jsonify({"error": "Image must be smaller than 8 MB."}), 400
-
-    payload = {"requests": [{
-        "image": {"content": base64.b64encode(image_bytes).decode("ascii")},
-        "features": [{"type": "DOCUMENT_TEXT_DETECTION"}]
-    }]}
-    endpoint = "https://vision.googleapis.com/v1/images:annotate?key=" + api_key
-    req = urllib.request.Request(
-        endpoint,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST"
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=25) as response:
-            result = json.loads(response.read().decode("utf-8"))
-    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, ValueError):
-        app.logger.exception("Google Vision OCR request failed")
-        return jsonify({"error": "Google Vision could not process this photo. Check the API key, billing and connection."}), 502
-
-    responses = result.get("responses", [])
-    first = responses[0] if responses else {}
-    if first.get("error"):
-        app.logger.warning("Google Vision OCR response error: %s", first["error"].get("message", "unknown"))
-        return jsonify({"error": "Google Vision could not process this photo."}), 502
-
-    annotation = first.get("fullTextAnnotation", {})
-    detected_text = annotation.get("text", "")
-    if not detected_text.strip():
-        return jsonify({"text": "", "message": "No readable text was detected. Retake the photo or enter the name manually."})
-    return jsonify({"text": detected_text.strip()})
-
 
 @app.get("/health")
 def health():
