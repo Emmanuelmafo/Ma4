@@ -131,7 +131,6 @@
 })();
 </script>
 {% if mode=='receive' %}
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <script>
 (() => {
   const photoInput = document.getElementById('label-photo');
@@ -139,108 +138,37 @@
   const nameInput = document.getElementById('product-name');
   const statusText = document.getElementById('ocr-status');
 
-  function prepareImage(file) {
-    return new Promise((resolve, reject) => {
-      const image = new Image();
-      const url = URL.createObjectURL(file);
-      image.onload = () => {
-        const maxWidth = 2000;
-        const scale = Math.min(3, maxWidth / image.naturalWidth);
-        const source = document.createElement('canvas');
-        source.width = Math.round(image.naturalWidth * scale);
-        source.height = Math.round(image.naturalHeight * scale);
-        const sourceContext = source.getContext('2d', { willReadFrequently: true });
-        sourceContext.drawImage(image, 0, 0, source.width, source.height);
-
-        // Trim the black letterbox bars often added by phone camera previews/screenshots.
-        const pixels = sourceContext.getImageData(0, 0, source.width, source.height);
-        const rowIsContent = y => {
-          let bright = 0;
-          const step = Math.max(1, Math.floor(source.width / 120));
-          for (let x = 0; x < source.width; x += step) {
-            const i = (y * source.width + x) * 4;
-            const lum = 0.299 * pixels.data[i] + 0.587 * pixels.data[i + 1] + 0.114 * pixels.data[i + 2];
-            if (lum > 35) bright++;
-          }
-          return bright / Math.ceil(source.width / step) > 0.12;
-        };
-        let top = 0, bottom = source.height - 1;
-        while (top < bottom && !rowIsContent(top)) top++;
-        while (bottom > top && !rowIsContent(bottom)) bottom--;
-        const pad = Math.round((bottom - top) * 0.015);
-        top = Math.max(0, top - pad);
-        bottom = Math.min(source.height - 1, bottom + pad);
-
-        const crop = document.createElement('canvas');
-        crop.width = source.width;
-        crop.height = bottom - top + 1;
-        crop.getContext('2d').drawImage(source, 0, top, source.width, crop.height, 0, 0, crop.width, crop.height);
-        URL.revokeObjectURL(url);
-        resolve(crop);
-      };
-      image.onerror = () => {
-        URL.revokeObjectURL(url);
-        reject(new Error('The selected image could not be opened.'));
-      };
-      image.src = url;
-    });
-  }
-
   readButton.addEventListener('click', async () => {
     const file = photoInput.files && photoInput.files[0];
     if (!file) {
       statusText.textContent = 'Take or select a clear, close-up photo of the printed product name.';
       return;
     }
-    if (!window.Tesseract) {
-      statusText.textContent = 'OCR could not load. Type the product name manually.';
+    if (!file.type.startsWith('image/')) {
+      statusText.textContent = 'Please choose an image file.';
       return;
     }
-
     readButton.disabled = true;
-    statusText.textContent = 'Enhancing the photo and reading the label…';
+    statusText.textContent = 'Sending the photo to Google Cloud Vision OCR…';
     try {
-      const image = await prepareImage(file);
-      // Read the full photo and a focused crop around the main label.
-      const centralLabel = document.createElement('canvas');
-      centralLabel.width = Math.round(image.width * 0.94);
-      centralLabel.height = Math.round(image.height * 0.52);
-      centralLabel.getContext('2d').drawImage(
-        image,
-        Math.round(image.width * 0.03), Math.round(image.height * 0.38),
-        centralLabel.width, centralLabel.height,
-        0, 0, centralLabel.width, centralLabel.height
-      );
-
-      const recognizeOptions = {
-        logger: message => {
-          if (message.status === 'recognizing text') {
-            statusText.textContent = 'Reading text… ' + Math.round((message.progress || 0) * 100) + '%';
-          }
-        },
-        tessedit_pageseg_mode: '11'
-      };
-      const [wholeResult, labelResult] = await Promise.all([
-        Tesseract.recognize(image, 'eng', recognizeOptions),
-        Tesseract.recognize(centralLabel, 'eng', { ...recognizeOptions, logger: () => {} })
-      ]);
-
-      // Use only the OCR engine's verbatim transcription from the photo.
-      // Do not merge, rewrite, autocomplete, or invent product-name text.
-      const labelText = (labelResult.data.text || '').replace(/[ \t]+/g, ' ').trim();
-      const fullText = (wholeResult.data.text || '').replace(/[ \t]+/g, ' ').trim();
-      const extractedText = labelText || fullText;
-      const confidence = Number(labelText ? labelResult.data.confidence : wholeResult.data.confidence) || 0;
-
-      if (!extractedText || confidence < 45) {
-        statusText.textContent = 'The photo text could not be read clearly. No name was inserted. Take a clearer photo or type the name yourself.';
+      const body = new FormData();
+      body.append('photo', file, file.name || 'product-label.jpg');
+      const response = await fetch('{{ url_for("ocr_product_label") }}', {
+        method: 'POST',
+        body
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'OCR request failed.');
+      if (!result.text) {
+        statusText.textContent = result.message || 'No readable text was detected. Retake the photo or type the name manually.';
         return;
       }
-      nameInput.value = extractedText;
-      statusText.textContent = 'Text copied from the photo by OCR. Check it carefully; nothing has been auto-corrected or generated. Confidence: ' + Math.round(confidence) + '%.';
-
+      // Insert only the OCR provider's literal transcription. No AI, correction,
+      // completion, guessing, or generated product-name text is used.
+      nameInput.value = result.text;
+      statusText.textContent = 'Raw text read from the photo. Check it carefully before saving; SmartShop has not corrected or generated any words.';
     } catch (error) {
-      statusText.textContent = 'Could not read that photo. Try a closer, sharper photo or type the name manually.';
+      statusText.textContent = error.message || 'Could not read that photo. Try again or type the name manually.';
     } finally {
       readButton.disabled = false;
     }
