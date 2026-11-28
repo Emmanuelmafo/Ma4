@@ -40,6 +40,7 @@ def dashboard(role):
 def receive_stock():
     if request.method == "POST":
         name = request.form.get("name", "").strip()
+        product_size = request.form.get("product_size", "").strip() or None
         box_barcode = request.form.get("box_barcode", "").strip() or None
         image = request.files.get("product_image")
         image_path = None
@@ -69,16 +70,16 @@ def receive_stock():
         if existing:
             product_id = existing["id"]
             run("""UPDATE smartshop_products SET storage_quantity = storage_quantity + :quantity,
-                selling_price = :selling_price,
+                selling_price = :selling_price, product_size = COALESCE(:product_size, product_size),
                 box_barcode = COALESCE(:box_barcode, box_barcode),
                 image_path = COALESCE(:image_path, image_path) WHERE id = :product_id""",
-                {"quantity": quantity, "selling_price": str(selling_price),
+                {"quantity": quantity, "selling_price": str(selling_price), "product_size": product_size,
                  "box_barcode": box_barcode, "image_path": image_path, "product_id": product_id})
         else:
             product_id = insert("""INSERT INTO smartshop_products
-                (name, box_barcode, storage_quantity, selling_price, image_path)
-                VALUES (:name, :box_barcode, :quantity, :selling_price, :image_path)""",
-                {"name": name, "box_barcode": box_barcode, "quantity": quantity,
+                (name, product_size, box_barcode, storage_quantity, selling_price, image_path)
+                VALUES (:name, :product_size, :box_barcode, :quantity, :selling_price, :image_path)""",
+                {"name": name, "product_size": product_size, "box_barcode": box_barcode, "quantity": quantity,
                  "selling_price": str(selling_price), "image_path": image_path})
         run("""INSERT INTO smartshop_stock_movements
             (product_id, movement_type, quantity, source_location, destination_location, note)
