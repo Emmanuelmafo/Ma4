@@ -57,30 +57,29 @@ def receive_stock():
             boxes = int(request.form.get("boxes", "0"))
             units_per_box = int(request.form.get("units_per_box", "0"))
             loose_units = int(request.form.get("loose_units", "0"))
-            buying_price = Decimal(request.form.get("buying_price", "0"))
             selling_price = Decimal(request.form.get("selling_price", "0"))
         except (ValueError, InvalidOperation):
             flash("Enter valid numbers for quantities and prices.", "error")
             return redirect(url_for("receive_stock"))
         quantity = boxes * units_per_box + loose_units
-        if not name or quantity <= 0 or min(boxes, units_per_box, loose_units) < 0 or min(buying_price, selling_price) < 0:
+        if not name or quantity <= 0 or min(boxes, units_per_box, loose_units) < 0 or selling_price < 0:
             flash("Enter a product name and valid quantities and prices.", "error")
             return redirect(url_for("receive_stock"))
         existing = fetch_one("SELECT id FROM smartshop_products WHERE LOWER(name)=LOWER(:name)", {"name": name})
         if existing:
             product_id = existing["id"]
             run("""UPDATE smartshop_products SET storage_quantity = storage_quantity + :quantity,
-                buying_price = :buying_price, selling_price = :selling_price,
+                selling_price = :selling_price,
                 box_barcode = COALESCE(:box_barcode, box_barcode),
                 image_path = COALESCE(:image_path, image_path) WHERE id = :product_id""",
-                {"quantity": quantity, "buying_price": str(buying_price), "selling_price": str(selling_price),
+                {"quantity": quantity, "selling_price": str(selling_price),
                  "box_barcode": box_barcode, "image_path": image_path, "product_id": product_id})
         else:
             product_id = insert("""INSERT INTO smartshop_products
-                (name, box_barcode, storage_quantity, buying_price, selling_price, image_path)
-                VALUES (:name, :box_barcode, :quantity, :buying_price, :selling_price, :image_path)""",
+                (name, box_barcode, storage_quantity, selling_price, image_path)
+                VALUES (:name, :box_barcode, :quantity, :selling_price, :image_path)""",
                 {"name": name, "box_barcode": box_barcode, "quantity": quantity,
-                 "buying_price": str(buying_price), "selling_price": str(selling_price), "image_path": image_path})
+                 "selling_price": str(selling_price), "image_path": image_path})
         run("""INSERT INTO smartshop_stock_movements
             (product_id, movement_type, quantity, source_location, destination_location, note)
             VALUES (:product_id, 'RECEIVE', :quantity, 'SUPPLIER', 'STORAGE', 'Stock received')""",
