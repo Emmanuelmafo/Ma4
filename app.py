@@ -57,13 +57,12 @@ def receive_stock():
         try:
             boxes = int(request.form.get("boxes", "0"))
             units_per_box = int(request.form.get("units_per_box", "0"))
-            loose_units = int(request.form.get("loose_units", "0"))
             selling_price = Decimal(request.form.get("selling_price", "0"))
         except (ValueError, InvalidOperation):
             flash("Enter valid numbers for quantities and prices.", "error")
             return redirect(url_for("receive_stock"))
-        quantity = boxes * units_per_box + loose_units
-        if not name or quantity <= 0 or min(boxes, units_per_box, loose_units) < 0 or selling_price < 0:
+        quantity = boxes * units_per_box
+        if not name or quantity <= 0 or min(boxes, units_per_box) < 0 or selling_price < 0:
             flash("Enter a product name and valid quantities and prices.", "error")
             return redirect(url_for("receive_stock"))
         existing = fetch_one("SELECT id FROM smartshop_products WHERE LOWER(name)=LOWER(:name)", {"name": name})
