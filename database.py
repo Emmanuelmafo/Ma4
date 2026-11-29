@@ -98,6 +98,13 @@ def init_db():
     with engine.begin() as connection:
         for statement in statements:
             connection.execute(text(statement))
+        sale_columns = {column["name"] for column in inspect(connection).get_columns("smartshop_sales")}
+        if "payment_method" not in sale_columns:
+            connection.execute(text("ALTER TABLE smartshop_sales ADD COLUMN payment_method VARCHAR(30) NOT NULL DEFAULT 'CASH'"))
+        if "amount_received" not in sale_columns:
+            connection.execute(text("ALTER TABLE smartshop_sales ADD COLUMN amount_received NUMERIC(12,2) NOT NULL DEFAULT 0"))
+        if "change_due" not in sale_columns:
+            connection.execute(text("ALTER TABLE smartshop_sales ADD COLUMN change_due NUMERIC(12,2) NOT NULL DEFAULT 0"))
         product_columns = {column["name"] for column in inspect(connection).get_columns("smartshop_products")}
         if "image_path" not in product_columns:
             connection.execute(text("ALTER TABLE smartshop_products ADD COLUMN image_path TEXT"))
