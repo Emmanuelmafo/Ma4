@@ -75,6 +75,13 @@
       </select>
     </label>
     <label>Quantity<input name="quantity" type="number" min="1" value="{{scanned_quantity or 1}}" required></label>
+    <label>Payment method
+      <select name="payment_method" required><option value="CASH">Cash</option><option value="MOBILE_MONEY">Mobile Money</option></select>
+    </label>
+    <label>Amount received (K)
+      <input name="amount_received" type="number" min="0" step="0.01" placeholder="Enter amount customer paid" required>
+    </label>
+    <small>SmartShop checks the amount against the sale total and displays the change due.</small>
     <button type="submit">Remember barcode and complete sale</button>
   </form>
 {% else %}
@@ -83,6 +90,16 @@
   <div class="scan-row"><input id="pos-barcode" name="barcode" readonly placeholder="Scan product barcode"><button type="button" class="scan-button" data-scan-target="pos-barcode">Scan barcode</button></div>
   <label>Choose product if it has no barcode<select name="product_id"><option value="">Select product</option>{% for p in products %}<option value="{{p.id}}">{{p.name}} — {{p.storage_quantity}} available — K{{p.selling_price}}</option>{% endfor %}</select></label>
   <label>Quantity<input name="quantity" type="number" min="1" value="1" required></label>
+  <label>Payment method
+    <select name="payment_method" id="pos-payment-method" required>
+      <option value="CASH">Cash</option>
+      <option value="MOBILE_MONEY">Mobile Money</option>
+    </select>
+  </label>
+  <label>Amount received (K)
+    <input name="amount_received" id="pos-amount-received" type="number" min="0" step="0.01" placeholder="Enter amount customer paid" required>
+  </label>
+  <small>Enter the amount the customer gives you. SmartShop checks it against the sale total and shows the change due after the sale.</small>
   <small>If you scan a box/pack barcode, quantity means number of boxes. SmartShop deducts all items inside each box too. If you scan an individual item barcode or choose a product manually, quantity means individual items.</small>
   <button type="submit">Complete sale</button>
 </form>
