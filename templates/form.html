@@ -172,11 +172,23 @@
         status.textContent = 'Camera allowed. Starting scanner…';
         if (panel.requestFullscreen) { try { await panel.requestFullscreen(); } catch (e) {} }
         scanner = new Html5Qrcode('barcode-reader');
+        // POS is deliberately tuned for accuracy rather than speed:
+        // scan a large area, support both linear barcodes and QR, and require
+        // the same value to decode repeatedly before accepting it.
+        let lastCandidate = '';
+        let matchingReads = 0;
+        const isPointOfSale = target && target.id === 'pos-barcode';
         await scanner.start(
           cameraId || { facingMode: 'environment' },
-          { fps: 20,
+          { fps: isPointOfSale ? 8 : 12,
+            qrbox: (viewfinderWidth, viewfinderHeight) => {
+              const width = Math.floor(viewfinderWidth * 0.90);
+              const height = Math.floor(viewfinderHeight * 0.68);
+              return { width, height };
+            },
             showTorchButtonIfSupported: true,
             formatsToSupport: [
+              Html5QrcodeSupportedFormats.QR_CODE,
               Html5QrcodeSupportedFormats.EAN_13, Html5QrcodeSupportedFormats.EAN_8,
               Html5QrcodeSupportedFormats.UPC_A, Html5QrcodeSupportedFormats.UPC_E,
               Html5QrcodeSupportedFormats.UPC_EAN_EXTENSION,
@@ -186,11 +198,21 @@
               Html5QrcodeSupportedFormats.RSS_EXPANDED
             ] },
           async decodedText => {
+            if (isPointOfSale) {
+              if (decodedText === lastCandidate) matchingReads += 1;
+              else { lastCandidate = decodedText; matchingReads = 1; }
+              if (matchingReads < 3) {
+                status.textContent = 'Checking barcode accuracy… ' + matchingReads + '/3. Hold the code steady inside the large frame.';
+                return;
+              }
+            }
             target.value = decodedText;
-            status.textContent = 'Barcode scanned successfully: ' + decodedText;
+            status.textContent = 'Barcode confirmed: ' + decodedText;
             await stopScanner();
           }, () => {});
-        status.textContent = 'Move the camera slowly over the barcode. Tilted and rotated barcodes are supported; keep the whole code visible and avoid glare.';
+        status.textContent = isPointOfSale
+          ? 'Accuracy mode: hold the barcode or QR code steady inside the large frame. Keep it clear and avoid glare.'
+          : 'Move the camera slowly over the barcode. Keep the whole code visible and avoid glare.';
       } catch (error) {
         if (permissionStream) permissionStream.getTracks().forEach(track => track.stop());
         const name = error && error.name;
