@@ -106,7 +106,7 @@
   #barcode-reader__scan_region{min-height:100%!important}
   #barcode-reader__dashboard{display:none!important}
   .scanner-guidance{position:absolute;z-index:2;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none}
-  .scanner-frame{width:min(82vw,440px);height:150px;border:3px solid #fff;border-radius:18px;box-shadow:0 0 0 9999px #0003}
+  .scanner-frame{width:min(78vw,440px);aspect-ratio:1/1;height:auto;border:3px solid #fff;border-radius:18px;box-shadow:0 0 0 9999px #0003}
   #scan-status{position:absolute;bottom:max(30px,env(safe-area-inset-bottom));left:18px;right:18px;margin:0;padding:14px;border-radius:12px;background:#000b;color:#fff;text-align:center;font-size:15px}
 </style>
 </section>
@@ -180,11 +180,12 @@
         const isPointOfSale = target && target.id === 'pos-barcode';
         await scanner.start(
           cameraId || { facingMode: 'environment' },
-          { fps: isPointOfSale ? 8 : 12,
+          { fps: isPointOfSale ? 12 : 12,
+            // A generous square scan window gives QR codes room while still
+            // keeping decoding focused on the centre of the camera view.
             qrbox: (viewfinderWidth, viewfinderHeight) => {
-              const width = Math.floor(viewfinderWidth * 0.90);
-              const height = Math.floor(viewfinderHeight * 0.68);
-              return { width, height };
+              const side = Math.floor(Math.min(viewfinderWidth * 0.78, viewfinderHeight * 0.62, 440));
+              return { width: side, height: side };
             },
             showTorchButtonIfSupported: true,
             formatsToSupport: [
@@ -201,8 +202,8 @@
             if (isPointOfSale) {
               if (decodedText === lastCandidate) matchingReads += 1;
               else { lastCandidate = decodedText; matchingReads = 1; }
-              if (matchingReads < 3) {
-                status.textContent = 'Checking barcode accuracy… ' + matchingReads + '/3. Hold the code steady inside the large frame.';
+              if (matchingReads < 2) {
+                status.textContent = 'Checking barcode… ' + matchingReads + '/2. Hold the code steady inside the square frame.';
                 return;
               }
             }
@@ -211,7 +212,7 @@
             await stopScanner();
           }, () => {});
         status.textContent = isPointOfSale
-          ? 'Accuracy mode: hold the barcode or QR code steady inside the large frame. Keep it clear and avoid glare.'
+          ? 'Accuracy mode: hold the barcode or QR code steady inside the square frame. Keep it clear and avoid glare.'
           : 'Move the camera slowly over the barcode. Keep the whole code visible and avoid glare.';
       } catch (error) {
         if (permissionStream) permissionStream.getTracks().forEach(track => track.stop());
