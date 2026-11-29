@@ -176,16 +176,29 @@ def point_of_sale():
         if not product or quantity <= 0:
             flash("Product not found or enter a valid sale quantity.", "error")
         else:
+            payment_method = request.form.get("payment_method", "CASH").strip().upper()
+            if payment_method not in {"CASH", "MOBILE_MONEY"}:
+                payment_method = "CASH"
+            try:
+                amount_received = Decimal(request.form.get("amount_received", "0").strip())
+            except (InvalidOperation, ValueError):
+                amount_received = Decimal("0")
             units_sold = quantity * int(product["units_per_box"] or 1) if sale_as_boxes else quantity
             boxes_sold = quantity if sale_as_boxes else 0
             insufficient_boxes = sale_as_boxes and quantity > int(product["boxes_quantity"] or 0)
+            amount = (Decimal(str(product["selling_price"])) * units_sold).quantize(Decimal("0.01"))
+            change_due = (amount_received - amount).quantize(Decimal("0.01"))
             if insufficient_boxes or units_sold > int(product["storage_quantity"]):
                 flash("Insufficient stock. Check the number of complete boxes and available units.", "error")
+            elif amount_received < amount:
+                flash(f"Amount received (K{amount_received}) is less than the total (K{amount}).", "error")
             else:
-                amount = Decimal(str(product["selling_price"])) * units_sold
                 sale_id = insert(
-                    "INSERT INTO smartshop_sales (total_amount) VALUES (:amount)",
-                    {"amount": str(amount)})
+                    """INSERT INTO smartshop_sales
+                    (total_amount, payment_method, amount_received, change_due)
+                    VALUES (:amount, :payment_method, :amount_received, :change_due)""",
+                    {"amount": str(amount), "payment_method": payment_method,
+                     "amount_received": str(amount_received), "change_due": str(change_due)})
                 run("""INSERT INTO smartshop_sale_items
                     (sale_id, product_id, quantity, unit_price)
                     VALUES (:sale_id, :product_id, :quantity, :price)""",
@@ -201,10 +214,11 @@ def point_of_sale():
                     VALUES (:product_id, 'SALE', :quantity, 'SHOP_STOCK', 'SOLD', :note)""",
                     {"product_id": product["id"], "quantity": units_sold,
                      "note": f"POS sale: {boxes_sold} box(es)" if sale_as_boxes else "POS item sale"})
+                payment_label = "Cash" if payment_method == "CASH" else "Mobile Money"
                 if sale_as_boxes:
-                    flash(f"Sale completed: {quantity} box(es) of {product['name']} ({units_sold} items) = K{amount}.", "success")
+                    flash(f"Sale completed: {quantity} box(es) of {product['name']} ({units_sold} items) = K{amount}. {payment_label} received: K{amount_received}. Change: K{change_due}.", "success")
                 else:
-                    flash(f"Sale completed: {quantity} × {product['name']} = K{amount}.", "success")
+                    flash(f"Sale completed: {quantity} × {product['name']} = K{amount}. {payment_label} received: K{amount_received}. Change: K{change_due}.", "success")
         return redirect(url_for("point_of_sale"))
 
     smartshop_products = fetch_all("SELECT * FROM smartshop_products ORDER BY name")
